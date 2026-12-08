@@ -173,7 +173,7 @@ select,input{color:#292929!important;background:#fffef9!important}
 <p id="status-pulang-massal" style="color:var(--text-dim); margin-bottom:14px; line-height:1.6;">
           Tombol ini digunakan satu kali untuk menutup presensi pulang seluruh sekolah. Siswa yang sudah ditandai Bolos tidak akan diberi status pulang.
         </p>
-<button class="btn-pulang-massal" id="btn-pulang-massal" onclick="prosesPulangMassal()">PULANG SEKARANG — SELURUH SEKOLAH</button>
+<button class="btn-pulang-massal" id="btn-pulang-massal" disabled onclick="prosesPulangMassal()">PULANG SEKARANG — SELURUH SEKOLAH</button>
 </div>
 <div class="glass-card">
 <div class="section-title">Pilih Kelas</div>
@@ -398,29 +398,84 @@ select,input{color:#292929!important;background:#fffef9!important}
       return `${tahun}-${bulan}-${tanggal}`;
   }
 
-  function updateTombolPulangMassal(meta) {
+  function updateTombolPulangMassal(dataPresensi) {
       const tombol = document.getElementById('btn-pulang-massal');
       const status = document.getElementById('status-pulang-massal');
       if (!tombol || !status) return;
+
+      // Fail-closed: tombol tetap terkunci jika data server belum valid.
+      if (!dataPresensi || typeof dataPresensi !== 'object' || !Array.isArray(dataSiswa) || dataSiswa.length === 0) {
+          tombol.disabled = true;
+          tombol.innerText = 'MENUNGGU DATA PRESENSI...';
+          status.innerText = 'Tombol pulang massal dikunci sampai data seluruh siswa dan status presensi hari ini berhasil diperiksa.';
+          return;
+      }
+
+      const meta = dataPresensi.__meta || null;
       if (meta && meta.sudahPulangMassal) {
           tombol.disabled = true;
           tombol.innerText = `PULANG SUDAH DITUTUP — ${meta.jamPulangMassal || ''}`;
           status.innerText = `Presensi pulang seluruh sekolah sudah ditutup pukul ${meta.jamPulangMassal || '-'} WIB. ${meta.jumlahPulang || 0} siswa tercatat Pulang Tepat Waktu. Tombol tidak dapat digunakan kembali hari ini.`;
-      } else {
-          tombol.disabled = false;
-          tombol.innerText = 'PULANG SEKARANG — SELURUH SEKOLAH';
-          status.innerText = 'Klik satu kali setelah kegiatan sekolah selesai. Sistem akan mencatat jam klik untuk semua siswa yang hadir pagi dan belum ditandai Bolos.';
+          return;
       }
-  }
 
+      const belumDiabsen = [];
+      let jumlahHadirBelumPulang = 0;
+
+      dataSiswa.forEach(siswa => {
+          const kelas = siswa[0] ? String(siswa[0]).trim() : '';
+          const nama = siswa[1] ? String(siswa[1]).trim() : '';
+          if (!kelas || !nama) return;
+
+          const key = `${kelas.toLowerCase()}_${nama}`;
+          const data = dataPresensi[key];
+          const statusPagi = data && data.pagi ? String(data.pagi).trim() : '';
+          const statusPulang = data && data.pulang ? String(data.pulang).trim() : '';
+
+          if (!statusPagi) {
+              belumDiabsen.push(`${nama} (${kelas})`);
+          } else if (/^Hadir\b/i.test(statusPagi) && !statusPulang) {
+              jumlahHadirBelumPulang++;
+          }
+      });
+
+      if (belumDiabsen.length > 0) {
+          tombol.disabled = true;
+          tombol.innerText = `TERKUNCI — ${belumDiabsen.length} SISWA BELUM DIABSEN`;
+          const contoh = belumDiabsen.slice(0, 6).join(', ');
+          const tambahan = belumDiabsen.length > 6 ? ` dan ${belumDiabsen.length - 6} siswa lainnya` : '';
+          status.innerText = `Pulang massal belum dapat dilakukan. Semua siswa wajib memiliki status pagi. Belum diabsen: ${contoh}${tambahan}.`;
+          return;
+      }
+
+      if (jumlahHadirBelumPulang === 0) {
+          tombol.disabled = true;
+          tombol.innerText = 'TIDAK ADA SISWA HADIR UNTUK DIPULANGKAN';
+          status.innerText = 'Semua siswa sudah memiliki status pagi, tetapi tidak ada siswa berstatus Hadir yang dapat diproses. Penguncian pulang tidak dibuat.';
+          return;
+      }
+
+      tombol.disabled = false;
+      tombol.innerText = 'PULANG SEKARANG — SELURUH SEKOLAH';
+      status.innerText = `Semua ${dataSiswa.length} siswa sudah memiliki status pagi. ${jumlahHadirBelumPulang} siswa berstatus Hadir siap dicatat pulang. Tombol baru dapat digunakan setelah seluruh status pagi lengkap.`;
+  }
   async function refreshStatusPulangMassal() {
       try {
           const response = await fetch(`${SCRIPT_URL}?action=getPresensiHariIni`);
           if (!response.ok) throw new Error('Gagal mengambil status pulang.');
           const data = await response.json();
-          updateTombolPulangMassal(data && data.__meta ? data.__meta : null);
+          updateTombolPulangMassal(data);
       } catch (error) {
           console.error('Gagal memuat status pulang massal:', error);
+          const tombol = document.getElementById('btn-pulang-massal');
+          const status = document.getElementById('status-pulang-massal');
+          if (tombol) {
+              tombol.disabled = true;
+              tombol.innerText = 'TERKUNCI — GAGAL MEMERIKSA DATA';
+          }
+          if (status) {
+              status.innerText = 'Tombol pulang massal dikunci karena sistem belum berhasil memeriksa status seluruh siswa. Muat ulang atau periksa koneksi.';
+          }
       }
   }
 
@@ -428,7 +483,7 @@ select,input{color:#292929!important;background:#fffef9!important}
       const tombol = document.getElementById('btn-pulang-massal');
       if (!tombol || tombol.disabled) return;
       const jumlahHadir = dataSiswa.length;
-      const yakin = confirm(`Tutup presensi pulang untuk SELURUH SEKOLAH sekarang?\n\nSistem akan mencatat Pulang Tepat Waktu bagi siswa yang sudah Hadir Tepat Waktu/Hadir Terlambat dan belum ditandai Bolos.\nSiswa yang Bolos tidak akan diberi status pulang.\n\nTindakan ini hanya dapat dilakukan satu kali hari ini.`);
+      const yakin = confirm(`Tutup presensi pulang untuk SELURUH SEKOLAH sekarang?\n\nSistem akan mencatat Pulang Tepat Waktu bagi siswa yang sudah Hadir Tepat Waktu/Hadir Terlambat dan belum ditandai Bolos.\nSiswa yang Bolos tidak akan diberi status pulang.\n\nSemua siswa wajib sudah memiliki status pagi (Hadir, Sakit, Izin, atau Alpa). Jika satu siswa saja belum diabsen, sistem akan menolak proses ini. Tindakan ini hanya dapat dilakukan satu kali hari ini.`);
       if (!yakin) return;
 
       const teksAwal = tombol.innerText;
@@ -447,13 +502,16 @@ select,input{color:#292929!important;background:#fffef9!important}
               if (currentClass) await renderDaftarSiswa(currentClass, true);
               tampilkanNotifikasiPresensi(hasil.message || `Presensi pulang selesai. ${hasil.jumlah || 0} siswa dicatat.`, 'success');
           } else {
-              throw new Error(hasil.message || 'Server belum mengonfirmasi penutupan pulang.');
+              // Backend menolak proses (misalnya masih ada siswa belum diabsen).
+              // Ambil ulang status server agar tombol tetap terkunci sesuai kondisi sebenarnya.
+              await refreshStatusPulangMassal();
+              tampilkanNotifikasiPresensi(hasil.message || 'Pulang massal ditolak oleh server.', 'error');
           }
       } catch (error) {
           console.error('Gagal menutup presensi pulang:', error);
-          tombol.disabled = false;
-          tombol.innerText = teksAwal;
-          tampilkanNotifikasiPresensi('Penutupan presensi pulang belum dapat dikonfirmasi. Periksa koneksi dan spreadsheet. ' + error.message, 'error');
+          // Jangan membuka tombol hanya karena terjadi error. Status server menjadi sumber kebenaran.
+          await refreshStatusPulangMassal();
+          tampilkanNotifikasiPresensi('Penutupan presensi pulang belum dapat dikonfirmasi. Sistem mempertahankan penguncian sampai data berhasil diperiksa. ' + error.message, 'error');
       }
   }
 
@@ -814,7 +872,7 @@ select,input{color:#292929!important;background:#fffef9!important}
         return;
       }
 
-      updateTombolPulangMassal(presensiHariIni.__meta || null);
+      updateTombolPulangMassal(presensiHariIni);
       if (!window.presensiPending) window.presensiPending = {};
       listContainer.innerHTML = '';
 
@@ -1438,6 +1496,6 @@ select,input{color:#292929!important;background:#fffef9!important}
       }
     }
   </script>
-<footer aria-label="Hak cipta" style="text-align:center; padding:14px 10px 18px; color:#718096; font-size:11px; letter-spacing:.25px; opacity:.8;">© 2026 AZIZAH, S.Pd. | e-Statik</footer>
+<footer aria-label="Hak cipta" style="text-align:center; padding:14px 10px 18px; color:#718096; font-size:11px; letter-spacing:.25px; opacity:.8;">© 2026 AZIZAH, S.Pd. | UPT SMP Negeri 2 Kademangan</footer>
 </body>
 </html>
