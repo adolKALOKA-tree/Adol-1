@@ -305,7 +305,10 @@ select,input{color:#292929!important;background:#fffef9!important}
     });
 
 
-  // Daftar kelas selalu dibangun dari kolom pertama sheet Siswa (dataSiswa).
+  // Daftar kelas dibangun dari data sheet Siswa dan ditampilkan bertingkat:
+  // pilih tingkat (7/8/9), lalu pilih rombel (7a, 7b, dst.).
+  let tingkatKelasTerpilih = null;
+
   function renderPilihanKelas() {
       const kelasUnik = [...new Set(dataSiswa
         .map(s => s && s[0] != null ? String(s[0]).trim() : '')
@@ -320,24 +323,66 @@ select,input{color:#292929!important;background:#fffef9!important}
         return;
       }
 
+      // Kelompokkan kelas berdasarkan angka tingkat di awal nama kelas.
+      const kelompok = {};
+      kelasUnik.forEach(kelas => {
+        const cocok = kelas.match(/^\s*(\d+)/);
+        if (!cocok) return;
+        const tingkat = cocok[1];
+        if (!kelompok[tingkat]) kelompok[tingkat] = [];
+        kelompok[tingkat].push(kelas);
+      });
+
       if (container) {
         container.innerHTML = '';
-        kelasUnik.forEach(kelas => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'btn-class';
-          btn.textContent = kelas;
-          btn.addEventListener('click', () => selectClass(kelas, btn));
-          container.appendChild(btn);
-        });
+        if (tingkatKelasTerpilih && kelompok[tingkatKelasTerpilih]) {
+          const header = document.createElement('div');
+          header.style.cssText = 'width:100%; display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:4px;';
+          const kembali = document.createElement('button');
+          kembali.type = 'button';
+          kembali.className = 'btn-class';
+          kembali.textContent = '← Kembali';
+          kembali.addEventListener('click', () => {
+            tingkatKelasTerpilih = null;
+            renderPilihanKelas();
+          });
+          const judul = document.createElement('strong');
+          judul.textContent = `Pilih rombongan belajar kelas ${tingkatKelasTerpilih}`;
+          header.append(kembali, judul);
+          container.appendChild(header);
+
+          kelompok[tingkatKelasTerpilih].forEach(kelas => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn-class';
+            btn.textContent = kelas;
+            btn.addEventListener('click', () => selectClass(kelas, btn));
+            container.appendChild(btn);
+          });
+        } else {
+          const tingkatTersedia = Object.keys(kelompok).sort((a, b) => Number(a) - Number(b));
+          tingkatTersedia.forEach(tingkat => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn-class';
+            btn.textContent = `Kelas ${tingkat}`;
+            btn.addEventListener('click', () => {
+              tingkatKelasTerpilih = tingkat;
+              renderPilihanKelas();
+            });
+            container.appendChild(btn);
+          });
+        }
       }
 
+      // Filter rekap tetap memakai daftar kelas lengkap.
       if (rekapSelect) {
         const nilaiSebelumnya = rekapSelect.value;
         rekapSelect.innerHTML = '';
         kelasUnik.forEach(kelas => {
           const opt = document.createElement('option');
-          opt.value = kelas; opt.textContent = kelas;
+          opt.value = kelas;
+          opt.textContent = kelas;
           rekapSelect.appendChild(opt);
         });
         if (kelasUnik.includes(nilaiSebelumnya)) rekapSelect.value = nilaiSebelumnya;
