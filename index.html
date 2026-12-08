@@ -177,12 +177,8 @@ select,input{color:#292929!important;background:#fffef9!important}
 </div>
 <div class="glass-card">
 <div class="section-title">Pilih Kelas</div>
-<div class="flex-gap">
-<button class="btn-class" onclick="selectClass('7a', this)">7a</button>
-<button class="btn-class" onclick="selectClass('8a', this)">8a</button>
-<button class="btn-class" onclick="selectClass('8b', this)">8b</button>
-<button class="btn-class" onclick="selectClass('9a', this)">9a</button>
-<button class="btn-class" onclick="selectClass('9b', this)">9b</button>
+<div class="flex-gap" id="class-buttons">
+<p style="color:var(--text-dim);">Memuat daftar kelas dari data siswa...</p>
 </div>
 </div>
 <div class="glass-card">
@@ -199,7 +195,7 @@ select,input{color:#292929!important;background:#fffef9!important}
 <div class="flex-gap">
 <label>Kelas:</label>
 <select id="rekap-kelas">
-<option value="7a">7a</option><option value="8a">8a</option><option value="8b">8b</option><option value="9a">9a</option><option value="9b">9b</option>
+<option value="">Memuat kelas...</option>
 </select>
 <label>Tipe:</label>
 <select id="rekap-tipe" onchange="toggleSiswaOption('rekap-tipe', 'siswa-select-wrapper', 'rekap-kelas', 'rekap-siswa')">
@@ -288,13 +284,65 @@ select,input{color:#292929!important;background:#fffef9!important}
 
     window.addEventListener('DOMContentLoaded', () => {
       fetch(`${SCRIPT_URL}?action=getSiswa`)
-        .then(res => res.json())
-        .then(data => { dataSiswa = data; refreshStatusPulangMassal(); })
-        .catch(err => console.error("Gagal memuat data siswa:", err));
+        .then(res => {
+          if (!res.ok) throw new Error('Server gagal mengirim data siswa.');
+          return res.json();
+        })
+        .then(data => {
+          if (!Array.isArray(data)) throw new Error('Format data siswa tidak sesuai. Pastikan action getSiswa mengembalikan array.');
+          dataSiswa = data;
+          renderPilihanKelas();
+          refreshStatusPulangMassal();
+        })
+        .catch(err => {
+          console.error("Gagal memuat data siswa:", err);
+          const container = document.getElementById('class-buttons');
+          if (container) container.innerHTML = `<p style="color:#b91c1c;">Gagal memuat kelas: ${err.message}</p>`;
+        });
 
       // Ambil status awal di latar belakang agar tidak menunggu saat kelas dipilih.
       ambilPresensiHariIni().catch(err => console.error("Gagal memuat cache presensi:", err));
     });
+
+
+  // Daftar kelas selalu dibangun dari kolom pertama sheet Siswa (dataSiswa).
+  function renderPilihanKelas() {
+      const kelasUnik = [...new Set(dataSiswa
+        .map(s => s && s[0] != null ? String(s[0]).trim() : '')
+        .filter(k => k !== ''))]
+        .sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
+
+      const container = document.getElementById('class-buttons');
+      const rekapSelect = document.getElementById('rekap-kelas');
+      if (!kelasUnik.length) {
+        if (container) container.innerHTML = '<p style="color:var(--text-dim);">Belum ada data kelas pada sheet Siswa.</p>';
+        if (rekapSelect) rekapSelect.innerHTML = '<option value="">Tidak ada kelas</option>';
+        return;
+      }
+
+      if (container) {
+        container.innerHTML = '';
+        kelasUnik.forEach(kelas => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-class';
+          btn.textContent = kelas;
+          btn.addEventListener('click', () => selectClass(kelas, btn));
+          container.appendChild(btn);
+        });
+      }
+
+      if (rekapSelect) {
+        const nilaiSebelumnya = rekapSelect.value;
+        rekapSelect.innerHTML = '';
+        kelasUnik.forEach(kelas => {
+          const opt = document.createElement('option');
+          opt.value = kelas; opt.textContent = kelas;
+          rekapSelect.appendChild(opt);
+        });
+        if (kelasUnik.includes(nilaiSebelumnya)) rekapSelect.value = nilaiSebelumnya;
+      }
+  }
 
   // Mengambil tanggal lokal perangkat (WIB), tanpa konversi ke UTC.
   function getTanggalLokal() {
